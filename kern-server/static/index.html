@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#eef1f6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0c10" media="(prefers-color-scheme: dark)">
+<title>Kern</title>
+<link rel="icon" type="image/png" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<nav id="nav" aria-label="Sections">
+  <a class="brand" href="#/sleep"><img src="/icon.png" alt="" width="28" height="28"><span>Kern</span></a>
+  <a data-tab="sleep" href="#/sleep"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg><span>Sleep</span></a>
+  <a data-tab="strain" href="#/strain"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13.5 2 5 13.5h5.5L9.5 22 19 10h-6z"/></svg><span>Strain</span></a>
+  <a data-tab="health" href="#/health"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 21.2s-7.6-4.6-9.9-9.4C.6 8.2 2.7 4.3 6.5 4.3c2.1 0 3.7 1.1 5.5 3.1 1.8-2 3.4-3.1 5.5-3.1 3.8 0 5.9 3.9 4.4 7.5C19.6 16.6 12 21.2 12 21.2z"/></svg><span>Health</span></a>
+  <a data-tab="progress" href="#/progress"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 13h3.5v7H4zm6.25-5h3.5v12h-3.5zM16.5 4H20v16h-3.5z"/></svg><span>Progress</span></a>
+  <a data-tab="engine" href="#/engine"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 2h6v3h3a1 1 0 0 1 1 1v3h3v6h-3v3a1 1 0 0 1-1 1h-3v3H9v-3H6a1 1 0 0 1-1-1v-3H2V9h3V6a1 1 0 0 1 1-1h3zm-1 6v8h8V8z"/></svg><span>Engine</span></a>
+  <a data-tab="reports" href="#/reports"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9l-4 3.5V17H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm7 3v5h2V7zm0 6.5v2h2v-2z"/></svg><span>Reports</span></a>
+  <a data-tab="more" href="#/more"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 8a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm0 6a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm0 6a2 2 0 1 1 0-4 2 2 0 0 1 0 4z"/></svg><span>More</span></a>
+</nav>
+<main id="view" tabindex="-1"></main>
+<div id="tip" role="status" hidden></div>
+<script src="/engine.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

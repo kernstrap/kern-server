@@ -1,0 +1,72 @@
+NOOP — third-party notices
+===========================
+
+NOOP's own source code and documentation are licensed under the PolyForm
+Noncommercial License 1.0.0 (see LICENSE). That license covers NOOP's original
+work only. The components and prior work below keep their own terms.
+
+Required Notice: Copyright 2026 NoopApp
+Required Notice: Copyright 2026 DX23876 (NOOP Forge) – https://github.com/DX23876/noop
+
+This copy is NOOP Forge, a fork of NOOP (https://github.com/ryanbr/noop). The first
+line covers NOOP; the second covers what DX23876 added in the fork. Whoever passes on
+any part of this software must include both lines together with the license terms.
+
+Bundled dependencies
+--------------------
+
+GRDB.swift — https://github.com/groue/GRDB.swift
+  License: MIT
+  Used for: SQLite persistence (the on-device store).
+
+ZIPFoundation — https://github.com/weichsel/ZIPFoundation
+  License: MIT
+  Used for: reading WHOOP / Apple Health export archives during import.
+
+llama.cpp — https://github.com/ggml-org/llama.cpp
+  License: MIT
+  Used for: on-device inference for the optional iOS semantic-memory index.
+  Pinned release: b9623 (XCFramework).
+
+nomic-embed-text-v2-moe — https://huggingface.co/nomic-ai/nomic-embed-text-v2-moe
+  License: Apache License 2.0
+  Used for: on-device multilingual text embeddings in the optional iOS semantic-memory index.
+  Pinned revision: ffbcf4c99e5d617dda10ec8c0e9f75754b0cbb80 (Q4_K_M GGUF).
+
+MarkdownUI — https://github.com/gonzalezreal/swift-markdown-ui
+  License: MIT
+  Used for: rendering the coach's Markdown replies.
+
+Swift Crypto — https://github.com/apple/swift-crypto
+  License: Apache License 2.0 (with its NOTICE)
+  Used for: integrity checks of the optional exercise media pack.
+
+OpenStrap — https://github.com/OpenStrap/edge
+  License: MIT (release v0.10.0; OpenStrap moved to AGPL-3.0 afterwards)
+  Used for: the WHOOP MG ECG reading flow, ported to Swift. See ATTRIBUTION.md.
+
+The full licence text of each component above ships inside the Apple app
+(Strand/Resources/ThirdParty/*.txt) and opens from Settings › Acknowledgements.
+
+The MIT and Apache 2.0 licenses are permissive: these components may be used, modified, and
+redistributed (including commercially) on their own terms. When they are used as
+part of NOOP's combined work, the combined work as a whole is governed by NOOP's
+PolyForm Noncommercial license.
+
+Prior reverse-engineering research
+----------------------------------
+
+NOOP builds on two community reverse-engineering efforts. Neither states a
+license; NOOP does not redistribute their code. NOOP uses only the uncopyrightable
+factual protocol information they document (BLE service/characteristic identifiers,
+frame layouts, CRC parameters, command/event/packet numbers, byte offsets) and
+re-implements those facts as original code — it does not copy their source.
+
+  johnmiddleton12/my-whoop — https://github.com/johnmiddleton12/my-whoop
+    WHOOP 4.0 BLE protocol facts.
+
+  b-nnett/goose — https://github.com/b-nnett/goose
+    WHOOP 5.0 / MG ("puffin") BLE protocol facts.
+
+See ATTRIBUTION.md for fuller credit and DISCLAIMER.md for the interoperability and
+fair-use rationale.
