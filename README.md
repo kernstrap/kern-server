@@ -1,4 +1,17 @@
-# Kern server and reports
+<p align="center">
+  <img src="docs/images/icon.png" width="96" height="96" alt="Kern icon">
+</p>
+
+<h1 align="center">Kern server</h1>
+
+<p align="center">An optional self-hosted sync server, dashboard and problem-report inbox for the Kern app.</p>
+
+<p align="center">
+  <a href="https://kernstrap.github.io">Website</a> ·
+  <a href="https://github.com/kernstrap/kern-app">App</a> ·
+  <a href="https://github.com/kernstrap/kern-core">Core</a> ·
+  <a href="https://github.com/kernstrap/kern-server">Server</a>
+</p>
 
 Two small self-hosted Python services that pair with the Kern iPhone app. Both are standard
 library only, with no build step and no dependencies.
