@@ -255,13 +255,68 @@ class ServerTests(unittest.TestCase):
         if status == 200:
             self.assertIn(b"<!doctype html>", call("GET", "/../server.py", token=None)[1].lower()[:200])
 
+    def test_a_gzip_bomb_is_refused(self):
+        # Kern 1.1.12: gzip bodies are unpacked to a limit, as deflate ones always were.
+        bomb = gzip.compress(b"[" + b" " * (140 * 1024 * 1024) + b"]")
+        status, _ = call("POST", "/api/ingest", bomb, headers={"Content-Encoding": "gzip"})
+        self.assertEqual(status, 400)
+        self.assertEqual(ingest(v2(days=[{"day": "2026-03-01", "box": box("gz")}]), "gzip")[0], 200)
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_shares_sent_at_once_cannot_pass_the_cap_together(self):
+        # Kern 1.1.12: the space check and the reservation are made under one lock.
+        import threading
+        results = []
+        def send(n):
+            results.append(call("PUT", f"/api/backup?share=parallel-{n:04d}", b"p" * (300 * 1024),
+                                token="share-key")[0])
+        threads = [threading.Thread(target=send, args=(n,)) for n in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        folder = os.path.join(self.data.name, "shares")
+        used = sum(os.path.getsize(os.path.join(folder, f)) for f in os.listdir(folder))
+        self.assertLessEqual(used, 1024 * 1024, results)
+        self.assertIn(507, results)
+        for f in os.listdir(folder):
+            if f.startswith("parallel-"):
+                os.unlink(os.path.join(folder, f))
 
 
 class HomeNetworkTests(unittest.TestCase):
     """LOCAL PATCH 157: reads from outside the proxy's networks need the token."""
+
+    def test_the_proxy_secret_is_needed_from_proxy_networks(self):
+        # Kern 1.1.12: with KERN_PROXY_SECRET set, a proxy-network address alone is not enough.
+        port = PORT + 2
+        with tempfile.TemporaryDirectory() as data:
+            env = dict(os.environ, KERN_TOKEN=TOKEN, KERN_DATA=data, KERN_PORT=str(port),
+                       KERN_PROXY_NETS="127.0.0.0/8", KERN_PROXY_SECRET="proxy-secret")
+            here = os.path.dirname(os.path.abspath(__file__))
+            server = subprocess.Popen([sys.executable, os.path.join(here, "server.py")], env=env,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                base = f"http://127.0.0.1:{port}"
+                def status(path, headers=None):
+                    request = urllib.request.Request(base + path, headers=headers or {})
+                    try:
+                        with urllib.request.urlopen(request, timeout=10) as response:
+                            return response.status
+                    except urllib.error.HTTPError as error:
+                        return error.code
+                for _ in range(50):
+                    try:
+                        if status("/healthz") == 200:
+                            break
+                    except OSError:
+                        time.sleep(0.1)
+                self.assertEqual(status("/api/v1/status"), 401)
+                self.assertEqual(status("/api/v1/status", {"X-Kern-Proxy": "wrong"}), 401)
+                self.assertEqual(status("/api/v1/status", {"X-Kern-Proxy": "proxy-secret"}), 200)
+                self.assertEqual(status("/api/v1/status", {"Authorization": "Bearer " + TOKEN}), 200)
+            finally:
+                server.terminate()
+                server.wait(timeout=5)
 
     def test_reads_from_the_home_network_need_the_token(self):
         port = PORT + 1
@@ -295,3 +350,7 @@ class HomeNetworkTests(unittest.TestCase):
             finally:
                 server.terminate()
                 server.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    unittest.main()

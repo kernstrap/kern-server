@@ -1138,8 +1138,9 @@ function reportCard(r) {
   const when = new Date(r.received * 1000);
   const today = new Date().toDateString() === when.toDateString();
   const stamp = today ? "Today " + when.toLocaleTimeString(undefined, { timeStyle: "short" }) : when.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-  const [first, ...rest] = r.note.split(/(?<=[.!?])\s+/);
-  const diags = (r.diagnostics || []).flatMap((x) => x.kinds || []);
+  const [first, ...rest] = String(r.note || "").split(/(?<=[.!?])\s+/);
+  // Kern 1.1.12: the kinds are whatever a reporter sent; anything but text is shown as text, never trusted to be.
+  const diags = (Array.isArray(r.diagnostics) ? r.diagnostics : []).flatMap((x) => Array.isArray(x && x.kinds) ? x.kinds : []).map(String);
   const hangs = diags.filter((k) => k.startsWith("hang")).length, crashes = diags.filter((k) => k.startsWith("crash")).length;
   const diagTag = diags.length ? [hangs ? count(hangs, "freeze") : null, crashes ? count(crashes, "crash").replace("crashs", "crashes") : null,
     diags.length - hangs - crashes ? count(diags.length - hangs - crashes, "other iOS report") : null].filter(Boolean).join(", ") : null;
@@ -1157,7 +1158,7 @@ function reportCard(r) {
     r.night ? h("details", { class: "rnight" }, h("summary", { text: "Last night's details" }), h("pre", { class: "rlog", text: JSON.stringify(r.night, null, 1) })) : null,
     r.hasLog ? logBox : null,
     r.hasDiag ? h("details", { class: "rnight" }, h("summary", { text: "Freezes and crashes iOS recorded" + (diagTag ? " · " + diagTag : "") }),
-      h("pre", { class: "rlog", text: r.sym || (r.diagnostics || []).map((x) => (x.kinds || []).join(", ") + " · app version " + x.appVersion + " · " + new Date(x.at * 1000).toLocaleString()).join("\n")
+      h("pre", { class: "rlog", text: r.sym || (Array.isArray(r.diagnostics) ? r.diagnostics : []).map((x) => (Array.isArray(x && x.kinds) ? x.kinds : []).map(String).join(", ") + " · app version " + x.appVersion + " · " + new Date(x.at * 1000).toLocaleString()).join("\n")
         + "\n\nNot symbolicated yet: kern-reports/symbolicate.sh turns the call stacks into function names." }),
       h("p", null, h("a", { class: "back", href: "/api/v1/reports/" + r.id + "/diag?download=1", text: "Download iOS reports" }))) : null,
     h("div", { class: "ractions" },

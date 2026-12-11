@@ -18,7 +18,8 @@ Environment: KERN_TOKEN (required), KERN_DATA (default /data), KERN_PORT (defaul
 KERN_KEEP_BACKUPS (default 10), KERN_SHARE_TOKEN (optional: the key friends' builds carry to share strength
 workouts; empty turns sharing off), KERN_SHARE_CAP_MB (default 4096: all shares together), KERN_PROXY_NETS (default 127.0.0.0/8,172.16.0.0/12: where the proxy's
 connections arrive from, Docker's own networks), KERN_REPORTS (optional: the kern-reports service's folder, for
-the Reports tab).
+the Reports tab), KERN_PROXY_SECRET (optional, or the file proxy.secret in KERN_DATA: when set, a request from KERN_PROXY_NETS
+counts as the proxy only with the header `X-Kern-Proxy: <secret>`).
 """
 import gzip
 import zlib
@@ -49,6 +50,17 @@ PROXY_NETS = [ipaddress.ip_network(n.strip()) for n in
 REPORTS = pathlib.Path(os.environ["KERN_REPORTS"]) if os.environ.get("KERN_REPORTS") else None
 REPORT_ID = re.compile(r"^K-[0-9A-F]{4,8}$")
 SHARE_TOKEN = os.environ.get("KERN_SHARE_TOKEN", "")
+# Kern 1.1.12: the proxy networks above are every Docker network on the host, so another
+# container there passed as "the proxy". With KERN_PROXY_SECRET set, a request from those networks also needs the
+# header the proxy adds (`X-Kern-Proxy: <secret>`, set in the proxy). Unset keeps the old behaviour.
+# Also read from `proxy.secret` in the data folder (root only), so setting it needs no change to the app's config.
+def _proxy_secret():
+    try:
+        return (DATA / "proxy.secret").read_text().strip()
+    except OSError:
+        return ""
+PROXY_SECRET = os.environ.get("KERN_PROXY_SECRET", "") or _proxy_secret()
+share_lock = threading.Lock()
 SHARE_CAP = int(os.environ.get("KERN_SHARE_CAP_MB", "4096")) * 1024 * 1024
 MAX_SHARE = 64 * 1024 * 1024
 SHARE_ID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
@@ -357,7 +369,8 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):
-        print(f"{self.address_string()} {fmt % args}", flush=True)
+        # Kern 1.1.12: "via proxy" marks a request that passed the proxy check (address, and the secret when set).
+        print(f"{self.address_string()} {fmt % args}{' via proxy' if self.from_proxy() else ''}", flush=True)
 
     def send(self, status, body=b"", content_type="application/json", cache="no-store"):
         if isinstance(body, (dict, list)):
@@ -389,7 +402,9 @@ class Handler(BaseHTTPRequestHandler):
             return False
         if peer.version == 6 and peer.ipv4_mapped:
             peer = peer.ipv4_mapped
-        return any(peer in net for net in PROXY_NETS)
+        if not any(peer in net for net in PROXY_NETS):
+            return False
+        return not PROXY_SECRET or hmac.compare_digest(self.headers.get("X-Kern-Proxy", "").strip(), PROXY_SECRET)
 
     def authorised(self):
         given = self.headers.get("Authorization", "")
@@ -410,14 +425,20 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, {"error": "bad id or length"})
         folder = DATA / "shares"
         folder.mkdir(parents=True, exist_ok=True)
-        used = sum(f.stat().st_size for f in folder.glob("*.kshare"))
         old = folder / f"{share_id}.kshare"
-        if used - (old.stat().st_size if old.exists() else 0) + size > SHARE_CAP:
-            return self.send(507, {"error": "share space full"})
         tmp = folder / f".{share_id}.{threading.get_ident()}.tmp"
+        # Kern 1.1.12: the space check counts uploads still arriving (their .tmp files) and is made under a lock, so
+        # several uploads started at once cannot all pass it and together go past the cap.
+        with share_lock:
+            used = sum(f.stat().st_size for f in folder.glob("*.kshare"))
+            used += sum(f.stat().st_size for f in folder.glob(".*.tmp"))
+            if used - (old.stat().st_size if old.exists() else 0) + size > SHARE_CAP:
+                return self.send(507, {"error": "share space full"})
+            tmp.touch()
+            os.truncate(tmp, size)   # reserves the space in the count until the upload ends
         left = size
         try:
-            with open(tmp, "wb") as out:
+            with open(tmp, "r+b") as out:
                 while left > 0:
                     chunk = self.rfile.read(min(1 << 20, left))
                     if not chunk:
@@ -428,7 +449,8 @@ class Handler(BaseHTTPRequestHandler):
             if left != 0:
                 tmp.unlink(missing_ok=True)
                 return self.send(400, {"error": "upload cut short"})
-            os.replace(tmp, old)
+            with share_lock:   # so a space check never sees this file in neither of its two scans
+                os.replace(tmp, old)
         except OSError as error:
             tmp.unlink(missing_ok=True)
             return self.send(500, {"error": str(error)})
@@ -458,6 +480,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/plain; charset=utf-8" if kind == "log" else "application/json")
             self.send_header("Content-Length", str(len(text)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
             if "download" in parse_qs(url.query):
                 self.send_header("Content-Disposition", f'attachment; filename="{report_log.group(1)}.{"log" if kind == "log" else "ios-diagnostics.json"}"')
             self.end_headers()
@@ -522,11 +545,13 @@ class Handler(BaseHTTPRequestHandler):
         self.consumed = len(raw) == size
         try:
             encoding = self.headers.get("Content-Encoding", "").lower()
-            if encoding == "gzip":
-                raw = gzip.decompress(raw)
-            elif encoding == "deflate":
-                # What Apple's NSData.compressed(using: .zlib) writes: a raw stream with no header.
-                raw = zlib.decompressobj(-15).decompress(raw, MAX_INGEST * 4)
+            if encoding in ("gzip", "deflate"):
+                # deflate: what Apple's NSData.compressed(using: .zlib) writes, a raw stream with no header. Both are
+                # unpacked to at most MAX_INGEST * 4 (Kern 1.1.12: gzip had no limit, so a small body could fill memory).
+                unpacker = zlib.decompressobj(16 + zlib.MAX_WBITS if encoding == "gzip" else -15)
+                raw = unpacker.decompress(raw, MAX_INGEST * 4)
+                if unpacker.unconsumed_tail:
+                    raise ValueError("sync body too large unpacked")
             payload = json.loads(raw)
             if not isinstance(payload, dict):
                 raise ValueError("payload must be an object")

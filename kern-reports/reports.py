@@ -26,11 +26,12 @@ iOS freeze and crash reports, whole), <id>.sym.txt (those, symbolicated on the b
 (written by the dashboard when the report is marked done).
 
 Environment: REPORTS_KEY (required), REPORTS_DATA (/data), REPORTS_PORT (8080), REPORTS_PER_HOUR (4),
-REPORTS_PER_DAY (300), REPORTS_DISK_MB (2048).
+REPORTS_PER_DAY (300), REPORTS_DAY_MB (100, what a day's reports may store together), REPORTS_DISK_MB (2048).
 """
 import gzip
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import re
@@ -47,6 +48,9 @@ PORT = int(os.environ.get("REPORTS_PORT", "8080"))
 PER_HOUR = int(os.environ.get("REPORTS_PER_HOUR", "4"))
 PER_DAY = int(os.environ.get("REPORTS_PER_DAY", "300"))
 DISK = int(os.environ.get("REPORTS_DISK_MB", "2048")) << 20
+# Kern 1.1.12: besides the count, a cap on what a day's reports may store, so a flood of large
+# reports cannot fill the folder in days and shut genuine ones out.
+DAY_BYTES = int(os.environ.get("REPORTS_DAY_MB", "100")) << 20
 MAX_BODY = 1 << 20            # as sent (gzipped)
 MAX_JSON = 16 << 20           # unpacked; a gzip bomb stops here
 MAX_NOTE = 4000
@@ -56,7 +60,7 @@ REPORT_ID = re.compile(r"^K-[0-9A-F]{4,8}$")
 
 lock = threading.Lock()
 hits = {}          # address -> [times]
-day = []           # times of every accepted report in the last 24 h
+day = []           # (time, stored bytes) of every accepted report in the last 24 h
 
 
 def report_files():
@@ -146,7 +150,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def address(self):
         # The proxy in front sets X-Real-Ip to the caller; anything the caller put in X-Forwarded-For first is
-        # ignored. Without the proxy (a local test) the socket address counts.
+        # ignored. Without the proxy (a local test) the socket address counts. Kern 1.1.12: the headers count only
+        # when the connection itself comes from a private address (the proxy); from anywhere else they could be
+        # made up to dodge the hourly limit, so the socket address counts.
+        try:
+            peer = ipaddress.ip_address(self.client_address[0])
+            if peer.version == 6 and peer.ipv4_mapped:
+                peer = peer.ipv4_mapped
+            if not (peer.is_private or peer.is_loopback):
+                return self.client_address[0]
+        except ValueError:
+            return self.client_address[0]
         real = self.headers.get("X-Real-Ip", "").strip()
         if real:
             return real
@@ -215,12 +229,16 @@ class Handler(BaseHTTPRequestHandler):
         now = time.time()
         address = self.address()
         with lock:
+            # Kern 1.1.12: addresses with nothing in the last hour are dropped, so the table cannot grow forever.
+            for known in [a for a, times in hits.items() if not any(now - t < 3600 for t in times)]:
+                del hits[known]
             recent = [t for t in hits.get(address, []) if now - t < 3600]
-            hits[address] = recent
-            day[:] = [t for t in day if now - t < 86400]
+            if recent:
+                hits[address] = recent
+            day[:] = [(t, n) for t, n in day if now - t < 86400]
             if len(recent) >= PER_HOUR:
                 return self.send(429, {"error": "too many reports from here; try again later", "retry": 3600})
-            if len(day) >= PER_DAY:
+            if len(day) >= PER_DAY or sum(n for _, n in day) >= DAY_BYTES:
                 return self.send(429, {"error": "too many reports today; try again later", "retry": 3600})
 
         raw = self.rfile.read(size)
@@ -248,7 +266,8 @@ class Handler(BaseHTTPRequestHandler):
         log = text(payload.get("log"), MAX_JSON)
         packed_log = gzip.compress(log.encode(), 6) if log else b""
         # Kern 1.1.5: the freezes and crashes iOS recorded, whole (their call stacks), in a file of their own.
-        diagnostics = [d for d in payload.get("diagnostics") or [] if isinstance(d, dict)][:40]
+        diagnostics = [d for d in payload.get("diagnostics") or [] if isinstance(d, dict)][:40] \
+            if isinstance(payload.get("diagnostics"), list) else []
         packed_diag = gzip.compress(json.dumps(diagnostics).encode(), 6) if diagnostics else b""
 
         with lock:
@@ -278,7 +297,11 @@ class Handler(BaseHTTPRequestHandler):
                 "logSpan": text(payload.get("logSpan"), 8) or None,
                 "logLines": log.count("\n") + (1 if log and not log.endswith("\n") else 0),
                 "logBytes": len(log.encode()),
-                "diagnostics": [{"at": d.get("at"), "kinds": d.get("kinds") if isinstance(d.get("kinds"), list) else [],
+                # Kern 1.1.12: only numbers and short strings, which is all the dashboard expects; a
+                # number in `kinds` used to stop the whole Reports tab from drawing.
+                "diagnostics": [{"at": d.get("at") if isinstance(d.get("at"), (int, float)) and not isinstance(d.get("at"), bool) else None,
+                                 "kinds": [text(k, 40) for k in d.get("kinds") if isinstance(k, str)][:20]
+                                 if isinstance(d.get("kinds"), list) else [],
                                  "appVersion": text(d.get("appVersion"), 40)} for d in diagnostics],
             }
             body = json.dumps(meta, ensure_ascii=False, indent=1).encode()
@@ -300,7 +323,7 @@ class Handler(BaseHTTPRequestHandler):
             tmp.write_bytes(body)
             os.replace(tmp, DATA / f"{report_id}.json")
             hits.setdefault(address, []).append(now)
-            day.append(now)
+            day.append((now, len(body) + len(packed_log) + len(packed_diag)))
         print(f"report {report_id}: {meta['logLines']} log lines, {len(note)} chars", flush=True)
         self.send(200, {"id": report_id, "delete": code})
 

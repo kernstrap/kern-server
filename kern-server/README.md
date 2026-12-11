@@ -36,6 +36,10 @@ If you put it behind a reverse proxy with sign-in, three paths need to bypass th
 phone cannot sign in: `/api/ingest` and `/api/backup` (both demand the sync token) and `/healthz`.
 Everything that reads data stays behind the sign-in.
 
+Requests from the proxy's networks are trusted as signed in. If other containers share those networks, set
+`KERN_PROXY_SECRET` (or put it in `proxy.secret` in the data folder) and have the proxy add the header
+`X-Kern-Proxy: <secret>` to every request; without the header a request counts as a direct one.
+
 ## Reports tab
 
 Problem reports from the app arrive at the separate **kern-reports** service
